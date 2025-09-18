@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+google-generativeai
+langchain-google-genai
+langgraph
+langchain
+langchain-community
+duckduckgo-search
+ddgs
+pydantic
+python-dotenv
+matplotlib

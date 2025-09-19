@@ -8,10 +8,10 @@ app = FastAPI()
 
 origins = ["http://localhost:3000"]  # React dev port
 app.add_middleware(
-    CORSMiddleware, 
-    allow_origins=origins, 
-    allow_credentials=True, 
-    allow_methods=["*"], 
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
     allow_headers=["*"]
 )
 
@@ -20,10 +20,17 @@ class Query(BaseModel):
 
 @app.post("/v1/generate-report")
 async def generate_report(query: Query):
-    # Initialize state with both messages and history
     inputs = {
         "messages": [HumanMessage(content=query.query)],
-        "history": ""  # Initialize history as empty string
+        "history": "",
+        "visuals": [],
+        "sources": [],
+        "confidence": 0.0
     }
     result = graph.invoke(inputs)
-    return {"report": result["messages"][-1].content}
+    return {
+        "report": result["messages"][-1].content,
+        "visuals": result.get("visuals", []),
+        "sources": result.get("sources", []),
+        "confidence": result.get("confidence", 0.0)
+    }

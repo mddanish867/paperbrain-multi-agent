@@ -22,8 +22,8 @@ app = FastAPI(
 # Enhanced CORS for production
 origins = [
     "http://localhost:3000",
-    "http://localhost:3001", 
-    "https://your-domain.com"  # Add your production domain
+    "http://localhost:5173", 
+    "https://paperbrain-xi.vercel.app/"  # Add your production domain
 ]
 
 app.add_middleware(

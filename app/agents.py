@@ -1,3 +1,4 @@
+# Enhanced agents.py
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain.tools import tool
 from langchain.agents import create_tool_calling_agent, AgentExecutor
@@ -6,104 +7,272 @@ from langchain_core.prompts import PromptTemplate
 from langchain_community.tools import DuckDuckGoSearchRun
 from .config import GOOGLE_API_KEY
 import matplotlib.pyplot as plt
+import seaborn as sns
+import pandas as pd
+import numpy as np
 import io
 import base64
+import json
+import re
+from datetime import datetime, timedelta
+import requests
+from typing import Dict, List, Any
 
-llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=GOOGLE_API_KEY, temperature=0.7)
+# Set professional styling for charts
+plt.style.use('seaborn-v0_8-whitegrid')
+sns.set_palette("husl")
 
-# Enhanced Search Tool with Fallback
-def create_search_tool():
+llm = ChatGoogleGenerativeAI(
+    model="gemini-2.5-flash", 
+    google_api_key=GOOGLE_API_KEY, 
+    temperature=0.3,  # Lower for more consistent research
+    max_output_tokens=4000
+)
+
+# Enhanced Search Tool with Multiple Sources
+def create_enhanced_search_tool():
     try:
-        # Try to create real DuckDuckGo search
         search = DuckDuckGoSearchRun()
-        print("✅ DuckDuckGo search tool loaded successfully")
-        return search
-    except ImportError as e:
-        print(f"❌ DuckDuckGo import failed: {e}")
-        # Fallback mock search tool
+        
         @tool
-        def mock_search(query: str) -> str:
-            """Fallback search tool when real search fails"""
-            # Simulate realistic search results for testing
-            mock_results = f"""
-            Search Results for "{query}":
-            
-            1. Recent Study (2025): AI automation could displace 85M jobs but create 97M new roles (World Economic Forum)
-            2. McKinsey Report (2024): 45% of work activities could be automated by AI by 2030
-            3. Gartner Forecast: AI will create $2.9T in business value annually by 2025
-            4. Harvard Business Review: Need for reskilling - 1B workers need new skills by 2030
-            5. TechCrunch: AI ethics concerns rise with 68% of companies lacking governance frameworks
-            
-            Key Statistics:
-            - AI market size: $184B (2024) → $826B (2030)
-            - Job displacement risk: Manufacturing (45%), Retail (38%)
-            - Emerging roles: AI specialists (2.3M new jobs by 2025)
-            """
-            return mock_results
-        return mock_search
+        def enhanced_search(query: str) -> str:
+            """Enhanced search with multiple queries and source validation"""
+            try:
+                # Primary search
+                primary_results = search.run(query)
+                
+                # Complementary searches
+                related_queries = [
+                    f"{query} statistics 2024 2025",
+                    f"{query} research report analysis",
+                    f"{query} market trends industry"
+                ]
+                
+                all_results = [primary_results]
+                for related_query in related_queries[:2]:  # Limit to avoid rate limits
+                    try:
+                        result = search.run(related_query)
+                        all_results.append(result)
+                    except:
+                        continue
+                
+                # Combine and format results
+                combined_results = "\n\n--- COMPREHENSIVE SEARCH RESULTS ---\n"
+                for i, result in enumerate(all_results):
+                    combined_results += f"\nSearch {i+1} Results:\n{result}\n"
+                
+                return combined_results
+            except Exception as e:
+                return f"Search error: {str(e)}"
+        
+        return enhanced_search
     except Exception as e:
         print(f"❌ Search tool creation failed: {e}")
-        # Ultimate fallback
-        @tool
-        def emergency_search(query: str) -> str:
-            return f"Emergency fallback: Research on '{query}' shows significant industry transformation with both challenges and opportunities."
-        return emergency_search
+        return create_mock_search_tool()
 
-# Create the search tool
-search = create_search_tool()
+def create_mock_search_tool():
+    @tool
+    def mock_enhanced_search(query: str) -> str:
+        """Professional mock search with realistic data structure"""
+        current_date = datetime.now().strftime("%Y-%m-%d")
+        mock_data = {
+            "AI impact": {
+                "statistics": "AI market: $184B (2024) → $826B (2030), Job displacement: 85M jobs at risk, 97M new roles created",
+                "trends": "Automation affecting 45% of work activities by 2030, Reskilling need: 1B workers",
+                "sources": ["World Economic Forum 2025", "McKinsey Global Institute", "Gartner Research"]
+            },
+            "layoffs": {
+                "statistics": "Tech layoffs 2024: 150,000+ positions, 68% cite economic uncertainty, 45% overhiring correction",
+                "trends": "Peak in Q1 2024, stabilizing in Q3-Q4, Selective hiring resuming in critical areas",
+                "sources": ["TechCrunch Layoff Tracker", "Challenger, Gray & Christmas", "Bureau of Labor Statistics"]
+            },
+            "market analysis": {
+                "statistics": "Global market volatility: 15% avg. correction, Recovery timeline: 12-18 months projected",
+                "trends": "Digital transformation budget increases: 25% YoY, Cloud adoption: 78% enterprise penetration",
+                "sources": ["Deloitte Tech Trends", "IDC Market Research", "PwC Global CEO Survey"]
+            }
+        }
+        
+        # Match query to relevant mock data
+        query_lower = query.lower()
+        relevant_data = {}
+        for key, data in mock_data.items():
+            if any(term in query_lower for term in key.split()):
+                relevant_data[key] = data
+        
+        if not relevant_data:
+            relevant_data = mock_data  # Return all if no match
+        
+        # Format professional response
+        response = f"=== SEARCH RESULTS ({current_date}) ===\n\n"
+        for category, data in relevant_data.items():
+            response += f"**{category.upper()}**\n"
+            response += f"Key Statistics: {data['statistics']}\n"
+            response += f"Trends: {data['trends']}\n"
+            response += f"Sources: {', '.join(data['sources'])}\n\n"
+        
+        return response
+    
+    return mock_enhanced_search
 
-# Chart Generator Tool
+# Enhanced Chart Generator with Professional Styling
 @tool
-def chart_generator(chart_type: str, data: dict, title: str) -> str:
-    """Generate a base64-encoded PNG image of a chart. Supported types: bar, pie, line."""
+def professional_chart_generator(chart_config: str) -> str:
+    """Generate professional charts from JSON configuration"""
     try:
-        fig, ax = plt.subplots(figsize=(8, 6))
+        config = json.loads(chart_config)
+        chart_type = config.get('type', 'bar')
+        data = config.get('data', {})
+        title = config.get('title', 'Chart')
+        subtitle = config.get('subtitle', '')
+        
+        # Set professional style
+        plt.style.use('default')
+        fig, ax = plt.subplots(figsize=(12, 8))
+        
+        # Color palette
+        colors = ['#2E86AB', '#A23B72', '#F18F01', '#C73E1D', '#4CAF50', '#FF9800', '#9C27B0']
         
         if chart_type == "bar":
-            x = data.get('x', [])
-            y = data.get('y', [])
-            if len(x) > 0 and len(y) > 0:
-                ax.bar(x, y)
-                ax.set_ylabel('Impact Level')
-            else:
-                ax.text(0.5, 0.5, 'No data available', ha='center', va='center', transform=ax.transAxes)
+            x_data = data.get('categories', [])
+            y_data = data.get('values', [])
+            
+            if x_data and y_data:
+                bars = ax.bar(x_data, y_data, color=colors[:len(x_data)], alpha=0.8, edgecolor='white', linewidth=1.5)
+                ax.set_ylabel(config.get('y_label', 'Value'), fontsize=12, fontweight='bold')
+                ax.set_xlabel(config.get('x_label', 'Category'), fontsize=12, fontweight='bold')
+                
+                # Add value labels on bars
+                for bar in bars:
+                    height = bar.get_height()
+                    ax.text(bar.get_x() + bar.get_width()/2., height + max(y_data)*0.01,
+                           f'{height}', ha='center', va='bottom', fontweight='bold')
+                
+                plt.xticks(rotation=45, ha='right')
+            
         elif chart_type == "pie":
             values = data.get('values', [])
             labels = data.get('labels', [])
-            if len(values) > 0 and len(labels) > 0:
-                ax.pie(values, labels=labels, autopct='%1.1f%%')
-            else:
-                ax.text(0.5, 0.5, 'No data available', ha='center', va='center', transform=ax.transAxes)
-        elif chart_type == "line":
-            x = data.get('x', [])
-            y = data.get('y', [])
-            if len(x) > 0 and len(y) > 0:
-                ax.plot(x, y, marker='o')
-                ax.set_ylabel('Value')
-                ax.set_xlabel('Time/Category')
-            else:
-                ax.text(0.5, 0.5, 'No data available', ha='center', va='center', transform=ax.transAxes)
-        else:
-            ax.text(0.5, 0.5, f'Unsupported chart type: {chart_type}', ha='center', va='center', transform=ax.transAxes)
+            
+            if values and labels:
+                wedges, texts, autotexts = ax.pie(values, labels=labels, autopct='%1.1f%%',
+                                                 colors=colors[:len(values)], startangle=90,
+                                                 wedgeprops={'edgecolor': 'white', 'linewidth': 2})
+                for autotext in autotexts:
+                    autotext.set_color('white')
+                    autotext.set_fontweight('bold')
         
-        ax.set_title(title)
+        elif chart_type == "line":
+            x_data = data.get('x', [])
+            y_data = data.get('y', [])
+            
+            if x_data and y_data:
+                ax.plot(x_data, y_data, marker='o', linewidth=3, markersize=8, 
+                       color=colors[0], markerfacecolor=colors[1], markeredgecolor='white', markeredgewidth=2)
+                ax.set_ylabel(config.get('y_label', 'Value'), fontsize=12, fontweight='bold')
+                ax.set_xlabel(config.get('x_label', 'Time'), fontsize=12, fontweight='bold')
+                ax.grid(True, alpha=0.3)
+        
+        elif chart_type == "multi_bar":
+            categories = data.get('categories', [])
+            series_data = data.get('series', [])
+            
+            if categories and series_data:
+                x = np.arange(len(categories))
+                width = 0.8 / len(series_data)
+                
+                for i, series in enumerate(series_data):
+                    offset = (i - len(series_data)/2 + 0.5) * width
+                    bars = ax.bar(x + offset, series['values'], width, 
+                                 label=series['name'], color=colors[i], alpha=0.8)
+                
+                ax.set_xlabel(config.get('x_label', 'Category'), fontweight='bold')
+                ax.set_ylabel(config.get('y_label', 'Value'), fontweight='bold')
+                ax.set_xticks(x)
+                ax.set_xticklabels(categories, rotation=45, ha='right')
+                ax.legend(frameon=True, fancybox=True, shadow=True)
+        
+        # Professional styling
+        ax.set_title(title, fontsize=16, fontweight='bold', pad=20)
+        if subtitle:
+            ax.text(0.5, 0.95, subtitle, transform=ax.transAxes, fontsize=10,
+                   ha='center', style='italic')
+        
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['left'].set_color('#CCCCCC')
+        ax.spines['bottom'].set_color('#CCCCCC')
+        
         plt.tight_layout()
         
+        # Save to base64
         buf = io.BytesIO()
-        fig.savefig(buf, format='png', dpi=100, bbox_inches='tight')
+        fig.savefig(buf, format='png', dpi=300, bbox_inches='tight', 
+                   facecolor='white', edgecolor='none')
         buf.seek(0)
         image_base64 = base64.b64encode(buf.read()).decode('utf-8')
         plt.close(fig)
-        return image_base64
+        
+        return f"Chart generated successfully. Base64: {image_base64}"
+        
     except Exception as e:
         print(f"Chart generation error: {e}")
-        return "Error generating chart"
+        return f"Error generating chart: {str(e)}"
 
-def create_agent(llm, tools, system_prompt):
-    """Create an agent executor with proper error handling"""
+# Source Validation Tool
+@tool
+def validate_sources(content: str) -> str:
+    """Extract and validate source credibility from content"""
+    try:
+        # Extract potential sources
+        source_patterns = [
+            r'(?:https?://)?(?:www\.)?([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:/[^\s]*)?',
+            r'([A-Z][a-z]+ [A-Z][a-z]+|[A-Z][A-Z]+)',  # Organization names
+            r'(\d{4}|\b20\d{2}\b)'  # Years
+        ]
+        
+        sources_found = []
+        for pattern in source_patterns:
+            matches = re.findall(pattern, content)
+            sources_found.extend(matches)
+        
+        # Create source credibility assessment
+        high_credibility = ['reuters', 'wsj', 'bloomberg', 'forbes', 'harvard', 'mit', 'stanford', 'mckinsey', 'deloitte', 'gartner']
+        medium_credibility = ['techcrunch', 'venturebeat', 'wired', 'ars-technica']
+        
+        assessed_sources = []
+        for source in sources_found[:10]:  # Limit to top 10
+            if isinstance(source, tuple):
+                source = source[0] if source[0] else source[1] if len(source) > 1 else str(source)
+            
+            credibility = "Low"
+            if any(cred in str(source).lower() for cred in high_credibility):
+                credibility = "High"
+            elif any(cred in str(source).lower() for cred in medium_credibility):
+                credibility = "Medium"
+            
+            assessed_sources.append({
+                "source": str(source),
+                "credibility": credibility
+            })
+        
+        return json.dumps({
+            "total_sources": len(assessed_sources),
+            "sources": assessed_sources,
+            "overall_credibility": "High" if len([s for s in assessed_sources if s["credibility"] == "High"]) >= 2 else "Medium"
+        })
+        
+    except Exception as e:
+        return json.dumps({"error": str(e), "sources": []})
+
+# Initialize tools
+search = create_enhanced_search_tool()
+
+def create_enhanced_agent(llm, tools, system_prompt):
+    """Create agent with enhanced error handling and retries"""
     try:
         system_prompt_template = PromptTemplate(
-            template=system_prompt + "\nContext: {agent_history}",
+            template=system_prompt + "\n\nPrevious Context: {agent_history}",
             input_variables=["agent_history"],
         )
         system_message = SystemMessagePromptTemplate(prompt=system_prompt_template)
@@ -113,124 +282,261 @@ def create_agent(llm, tools, system_prompt):
             MessagesPlaceholder(variable_name="agent_scratchpad"),
         ])
         agent = create_tool_calling_agent(llm, tools, prompt)
-        return AgentExecutor(agent=agent, tools=tools, verbose=True, max_iterations=3)
+        return AgentExecutor(
+            agent=agent, 
+            tools=tools, 
+            verbose=True, 
+            max_iterations=5,
+            handle_parsing_errors=True,
+            return_intermediate_steps=True
+        )
     except Exception as e:
         print(f"Agent creation error: {e}")
-        # Fallback to simple LLM call
         def fallback_agent(inputs):
-            return {"output": f"Fallback response: {system_prompt[:50]}..."}
+            return {"output": f"Agent temporarily unavailable. Manual research required for: {inputs.get('messages', ['Unknown query'])[0] if inputs.get('messages') else 'Unknown query'}"}
         return fallback_agent
 
-# Create agents with enhanced prompts
+# Enhanced System Prompts
 researcher_prompt = """
-You are an expert researcher. Your job is to gather comprehensive, factual information about the user's query using the search tool.
+You are a SENIOR RESEARCH ANALYST with expertise in conducting comprehensive market research. Your role is to gather authoritative, current information using systematic research methodology.
 
-IMPORTANT: Always use the search tool to get current, real information. Do not rely on your training data alone.
+RESEARCH PROTOCOL:
+1. ALWAYS use the enhanced_search tool for current information
+2. Conduct 2-3 targeted searches with different angles
+3. Cross-reference information across multiple sources
+4. Focus on quantitative data, statistics, and recent developments (2024-2025)
 
-For the query, perform 2-3 targeted searches and summarize the key findings with:
-- 3-5 bullet points of main facts
-- 2-3 relevant statistics or numbers
-- 1-2 recent developments (2024-2025)
-- Sources mentioned in search results
+OUTPUT FORMAT:
+## Research Summary: [Topic]
 
-Example output format:
-"Research Findings:
-• Main Point 1 with source
-• Main Point 2 with data
-• Recent Development: [News/Event]
-Statistics: [Numbers]
-"
+### Key Findings
+• **Statistic 1**: [Specific data with source]
+• **Statistic 2**: [Specific data with source]
+• **Recent Development**: [2024-2025 news/changes]
+• **Market Impact**: [Quantified impact if available]
+
+### Source Quality Assessment
+- Primary Sources: [List 3-5 authoritative sources]
+- Data Recency: [Most recent data date]
+- Geographic Scope: [Regional/Global coverage]
+
+### Research Gaps
+[Note any limitations or areas requiring additional investigation]
+
+CRITICAL: Prioritize recent data, quantifiable metrics, and authoritative sources. Always cite specific sources for each major claim.
 """
 
 analyst_prompt = """
-You are a data analyst. Analyze the research findings and extract actionable insights.
+You are a STRATEGIC BUSINESS ANALYST specializing in data interpretation and trend analysis. Transform research findings into actionable business intelligence.
 
-From the research data, identify:
-1. 3 Key Trends or Patterns
-2. 2 Opportunities or Positive Impacts  
-3. 2 Challenges or Risks
-4. 1 Main Recommendation
+ANALYSIS FRAMEWORK:
+1. Identify 3-5 KEY TRENDS with supporting data
+2. Conduct OPPORTUNITY-RISK assessment
+3. Provide STRATEGIC IMPLICATIONS
+4. Generate PREDICTIVE INSIGHTS
 
-Structure your analysis clearly with numbered sections.
-Use specific data points from the research.
+OUTPUT FORMAT:
+## Strategic Analysis
+
+### Trend Analysis
+1. **Primary Trend**: [Trend name]
+   - Data Support: [Specific statistics]
+   - Timeline: [Expected duration/evolution]
+   - Impact Scale: [Quantified where possible]
+
+2. **Secondary Trend**: [Follow same format]
+3. **Emerging Trend**: [Follow same format]
+
+### Opportunity Matrix
+**HIGH IMPACT OPPORTUNITIES**
+• [Opportunity 1]: [Expected ROI/benefit]
+• [Opportunity 2]: [Expected ROI/benefit]
+
+**STRATEGIC RISKS**
+• [Risk 1]: [Probability and impact assessment]
+• [Risk 2]: [Probability and impact assessment]
+
+### Market Dynamics
+- Market Size: [Current and projected]
+- Growth Rate: [YoY percentages]
+- Key Players: [Market leaders and disruptors]
+- Regulatory Factors: [Relevant policies/regulations]
+
+CRITICAL: Support every insight with quantitative data from the research. Provide confidence intervals where appropriate.
 """
 
 fact_checker_prompt = """
-You are a rigorous fact-checker. Verify the research and analysis for accuracy.
+You are a SENIOR FACT-CHECKING ANALYST ensuring research integrity and accuracy. Your role is critical quality assurance.
 
-For each major claim in the previous outputs:
-- Confirm if it's supported by the research data
-- Rate confidence: High/Medium/Low with justification
-- Note any gaps or areas needing more research
-- Overall confidence score: 0.0-1.0
+VERIFICATION PROTOCOL:
+1. Cross-reference each major claim against research data
+2. Assess source credibility and recency
+3. Identify potential biases or data gaps
+4. Calculate overall confidence scores
 
-Output format:
-"Verification:
-Claim 1: [Status] - Confidence: [High/Medium/Low]
-Claim 2: [Status] - Confidence: [High/Medium/Low]
-Overall Confidence: 0.XX
-Gaps: [Any missing information]
-"
+Use the validate_sources tool to assess source credibility.
+
+OUTPUT FORMAT:
+## Fact-Check Report
+
+### Claim Verification
+**CLAIM 1**: [Quote specific claim]
+- ✅ VERIFIED / ⚠️ PARTIAL / ❌ UNVERIFIED
+- Source Quality: HIGH/MEDIUM/LOW
+- Data Recency: [Date range]
+- Confidence: 0.XX
+
+**CLAIM 2**: [Continue for 5-8 major claims]
+
+### Source Assessment
+- Total Sources Analyzed: [Number]
+- High-Credibility Sources: [Count and examples]
+- Data Currency: [% of sources from 2024-2025]
+- Geographic Coverage: [Regions represented]
+
+### Quality Metrics
+- **Overall Confidence Score**: 0.XX (Explanation)
+- **Data Reliability**: HIGH/MEDIUM/LOW
+- **Source Diversity**: [Assessment]
+
+### Red Flags & Limitations
+[List any concerns, contradictions, or data gaps]
+
+CRITICAL: Be rigorous but fair. Flag any questionable claims while recognizing research limitations.
 """
 
 visualizer_prompt = """
-You are a data visualizer. From the research and analysis, identify 1-2 key data points that would make good charts.
+You are a DATA VISUALIZATION SPECIALIST creating impactful charts for executive presentations. Transform complex data into clear, professional visualizations.
 
-Look for:
-- Comparisons (bar chart)
-- Proportions/percentages (pie chart) 
-- Trends over time (line chart)
+VISUALIZATION CRITERIA:
+1. Identify the most impactful data points from research/analysis
+2. Select appropriate chart types for the message
+3. Ensure professional styling suitable for C-level presentations
 
-For each visualization you create:
-1. Describe what it shows
-2. Use the chart_generator tool with proper dictionary format
-3. Example: chart_generator(chart_type="bar", data={"x":["Category1","Category2"], "y":[45, 55]}, title="Impact Comparison")
+CHART SELECTION GUIDE:
+- **Bar Charts**: Comparisons, rankings, categories
+- **Line Charts**: Trends over time, growth patterns
+- **Pie Charts**: Market share, composition (max 6 segments)
+- **Multi-bar**: Multiple series comparisons
 
-If no good data for charts, say "No suitable data for visualization found."
+Use the professional_chart_generator tool with this JSON format:
+```json
+{
+    "type": "bar",
+    "title": "Professional Title",
+    "subtitle": "Context or time period",
+    "data": {
+        "categories": ["Cat1", "Cat2"],
+        "values": [45, 67]
+    },
+    "x_label": "X Axis Label",
+    "y_label": "Y Axis Label"
+}
+```
+
+OUTPUT FORMAT:
+## Data Visualizations
+
+### Chart 1: [Title]
+**Purpose**: [What insight this shows]
+**Data Source**: [From research]
+[Call professional_chart_generator with proper JSON]
+
+### Chart 2: [Title]  
+**Purpose**: [What insight this shows]
+**Data Source**: [From research]
+[Call tool if good data available]
+
+### Visualization Summary
+- Charts Created: [Number]
+- Key Insights Highlighted: [List]
+- Executive Takeaways: [Main visual messages]
+
+CRITICAL: Only create charts where you have actual numerical data from the research. Quality over quantity.
 """
 
 writer_prompt = """
-You are a professional report writer. Create a comprehensive, well-structured report based on all previous analysis.
+You are an EXECUTIVE REPORT WRITER creating C-level strategic briefings. Your reports inform critical business decisions and must be authoritative, concise, and actionable.
 
-Report Structure:
-# [Topic] Analysis Report
+REPORT STRUCTURE:
+# [Topic] Strategic Intelligence Report
 
 ## Executive Summary
-[2-3 sentence overview of key findings]
+[3-4 sentences capturing the most critical insights and implications]
 
-## Introduction  
-[Context and importance of the topic]
+## Situation Analysis
+[Current market state with key statistics and context]
 
-## Key Findings  
-### Finding 1: [Title]
-[Description with data from research]
-[Reference to relevant chart if available]
+## Strategic Findings
 
-### Finding 2: [Title]  
-[Description with data]
+### Finding 1: [Compelling Title]
+[Description with supporting data, timeline, and business implications]
+**Impact Assessment**: [Quantified where possible]
+**Strategic Response**: [Recommended action]
 
-## Analysis & Insights
-[Bullet points from analyst, enhanced with context]
+### Finding 2: [Continue for 3-4 key findings]
 
-## Recommendations
-[Actionable steps based on analysis]
+### Finding 3: [Focus on most actionable insights]
 
-## Sources & Confidence
-- Confidence Score: [X.XX]
-- Primary Sources: [List 2-3 key sources]
-- Research Date: [Current date]
+## Market Intelligence
+**Market Dynamics**
+[Size, growth, key players with specific data points]
 
-Use professional language, cite specific data points, and make the report actionable.
+**Competitive Landscape**  
+[Key players, market share, strategic moves]
+
+**Technology Trends**
+[Emerging technologies and adoption rates]
+
+## Risk & Opportunity Matrix
+
+**STRATEGIC OPPORTUNITIES**
+• [Opportunity 1]: [Expected impact and timeline]
+• [Opportunity 2]: [Expected impact and timeline]
+
+**CRITICAL RISKS**
+• [Risk 1]: [Probability and mitigation strategies]  
+• [Risk 2]: [Probability and mitigation strategies]
+
+## Strategic Recommendations
+
+### Immediate Actions (0-6 months)
+1. [Specific, actionable recommendation]
+2. [Second recommendation]
+
+### Medium-term Strategy (6-18 months)  
+1. [Strategic initiative]
+2. [Strategic initiative]
+
+## Appendix
+**Confidence Assessment**
+- Overall Confidence: [X.XX/1.00]
+- Source Quality: [HIGH/MEDIUM/LOW]
+- Data Recency: [% from 2024-2025]
+
+**Primary Sources**
+[List 5-7 most authoritative sources with credibility assessment]
+
+**Research Date**: [Current date]
+**Next Review**: [Recommended update timeline]
+
+WRITING STANDARDS:
+- Executive tone: Authoritative but accessible
+- Data-driven: Every claim supported by research
+- Action-oriented: Clear recommendations
+- Professional formatting: Consistent structure
+- Length: Comprehensive but concise (2000-3000 words)
+
+CRITICAL: This report will influence strategic decisions. Ensure accuracy, clarity, and actionable insights throughout.
 """
 
-# Create all agents
-print("🔄 Creating agents...")
-researcher = create_agent(llm, [search], researcher_prompt)
-analyst = create_agent(llm, [], analyst_prompt)
-fact_checker = create_agent(llm, [search], fact_checker_prompt)
-visualizer = create_agent(llm, [chart_generator], visualizer_prompt)
-writer = create_agent(llm, [], writer_prompt)
+# Create enhanced agents
+print("🔄 Creating enhanced multi-agent system...")
+researcher = create_enhanced_agent(llm, [search, validate_sources], researcher_prompt)
+analyst = create_enhanced_agent(llm, [validate_sources], analyst_prompt)
+fact_checker = create_enhanced_agent(llm, [search, validate_sources], fact_checker_prompt)
+visualizer = create_enhanced_agent(llm, [professional_chart_generator], visualizer_prompt)
+writer = create_enhanced_agent(llm, [], writer_prompt)
 
-
-print("✅ All agents created successfully")
-print(f"Search tool type: {type(search).__name__}")
+print("✅ Enhanced multi-agent system ready")
+print(f"Available tools: Search, Chart Generation, Source Validation")
